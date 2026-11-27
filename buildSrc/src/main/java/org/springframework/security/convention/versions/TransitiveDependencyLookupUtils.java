@@ -16,9 +16,6 @@
 
 package org.springframework.security.convention.versions;
 
-import okhttp3.OkHttpClient;
-import okhttp3.Request;
-import okhttp3.Response;
 import org.w3c.dom.Document;
 import org.xml.sax.SAXException;
 
@@ -29,27 +26,22 @@ import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.xpath.XPath;
 import javax.xml.xpath.XPathExpressionException;
 import javax.xml.xpath.XPathFactory;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
 
+/**
+ * Reads dependency versions from the oauth2-oidc-sdk POM.
+ *
+ * @author Moritz Halbritter
+ */
 class TransitiveDependencyLookupUtils {
-	static String OIDC_SDK_NAME = "oauth2-oidc-sdk";
 	static String NIMBUS_JOSE_JWT_NAME = "nimbus-jose-jwt";
 
-	private static OkHttpClient client = new OkHttpClient();
-
-	static String lookupJwtVersion(String oauthSdcVersion) {
-		Request request = new Request.Builder()
-				.get()
-				.url("https://repo.maven.apache.org/maven2/com/nimbusds/" + OIDC_SDK_NAME + "/" + oauthSdcVersion + "/" + OIDC_SDK_NAME + "-" + oauthSdcVersion + ".pom")
-				.build();
-		try (Response response = client.newCall(request).execute()) {
-			if (!response.isSuccessful()) {
-				throw new IOException("Unexpected code " + response);
-			}
-			InputStream inputStream = response.body().byteStream();
+	static String lookupJwtVersion(File oauth2OidcSdkPom) {
+		try (InputStream inputStream = Files.newInputStream(oauth2OidcSdkPom.toPath())) {
 			return getVersion(inputStream);
-
 		} catch (Exception e) {
 			throw new RuntimeException(e);
 		}

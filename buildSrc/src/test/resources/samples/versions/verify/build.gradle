@@ -1,0 +1,11 @@
+plugins {
+	id 'base'
+	id 'org.springframework.security.versions.verify-dependencies-versions'
+}
+
+repositories {
+	maven {
+		url = providers.gradleProperty('repositoryUrl').get()
+		allowInsecureProtocol = true
+	}
+}

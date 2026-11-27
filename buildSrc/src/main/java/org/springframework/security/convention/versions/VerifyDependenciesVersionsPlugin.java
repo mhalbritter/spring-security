@@ -19,17 +19,22 @@ package org.springframework.security.convention.versions;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
+import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.artifacts.Dependency;
 import org.gradle.api.artifacts.MinimalExternalModuleDependency;
 import org.gradle.api.artifacts.VersionCatalog;
 import org.gradle.api.artifacts.VersionCatalogsExtension;
+import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.plugins.JavaBasePlugin;
 import org.gradle.api.provider.Property;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.CacheableTask;
 import org.gradle.api.tasks.Input;
+import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.OutputFile;
+import org.gradle.api.tasks.PathSensitive;
+import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.api.tasks.TaskExecutionException;
 import org.gradle.api.tasks.TaskProvider;
@@ -39,6 +44,11 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.util.Optional;
 
+/**
+ * Verifies that nimbus-jose-jwt has the version that oauth2-oidc-sdk depends on.
+ *
+ * @author Moritz Halbritter
+ */
 public class VerifyDependenciesVersionsPlugin implements Plugin<Project> {
 
 	@Override
@@ -55,6 +65,10 @@ public class VerifyDependenciesVersionsPlugin implements Plugin<Project> {
 			throw new VerificationException("Library [com-nimbusds-nimbus-jose-jwt] does not exist in the version catalog named libs.");
 		}
 
+		// Resolved through the project's repositories, e.g. a Maven Central mirror
+		Configuration oauth2OidcSdkPom = project.getConfigurations()
+			.detachedConfiguration(project.getDependencies().create(pomNotation(oauth2OidcSdk.get().get())));
+
 		TaskProvider<VerifyDependenciesVersionsTask> verifyDependenciesVersionsTaskProvider = project.getTasks().register("verifyDependenciesVersions", VerifyDependenciesVersionsTask.class, (task) -> {
 			task.setGroup("Verification");
 			task.setDescription("Verify that specific dependencies are using the same version");
@@ -63,10 +77,16 @@ public class VerifyDependenciesVersionsPlugin implements Plugin<Project> {
 				return channel == null || "oss".equals(channel.toString());
 			});
 			task.getOauth2OidcSdkVersion().convention(oauth2OidcSdk.get().map(Dependency::getVersion));
+			task.getOauth2OidcSdkPom().from(oauth2OidcSdkPom);
 			task.getExpectedNimbusJoseJwtVersion().convention(nimbusJoseJwt.get().map(Dependency::getVersion));
 			task.getOutputFile().convention(project.getLayout().getBuildDirectory().file("verify-dependencies-versions"));
 		});
 		project.getTasks().named(JavaBasePlugin.CHECK_TASK_NAME, checkTask -> checkTask.dependsOn(verifyDependenciesVersionsTaskProvider));
+	}
+
+	// e.g. com.nimbusds:oauth2-oidc-sdk:11.0@pom, the POM only, without dependencies
+	private static String pomNotation(MinimalExternalModuleDependency dependency) {
+		return dependency.getGroup() + ":" + dependency.getName() + ":" + dependency.getVersion() + "@pom";
 	}
 
 	@CacheableTask
@@ -78,13 +98,17 @@ public class VerifyDependenciesVersionsPlugin implements Plugin<Project> {
 		@Input
 		abstract Property<String> getExpectedNimbusJoseJwtVersion();
 
+		@InputFiles
+		@PathSensitive(PathSensitivity.NONE)
+		abstract ConfigurableFileCollection getOauth2OidcSdkPom();
+
 		@OutputFile
 		abstract RegularFileProperty getOutputFile();
 
 		@TaskAction
 		public void verify()  {
 			String oauth2OidcSdkVersion = this.getOauth2OidcSdkVersion().get();
-			String transitiveNimbusJoseJwtVersion = TransitiveDependencyLookupUtils.lookupJwtVersion(oauth2OidcSdkVersion);
+			String transitiveNimbusJoseJwtVersion = TransitiveDependencyLookupUtils.lookupJwtVersion(getOauth2OidcSdkPom().getSingleFile());
 			String expectedNimbusJoseJwtVersion = this.getExpectedNimbusJoseJwtVersion().get();
 			if (!transitiveNimbusJoseJwtVersion.equals(expectedNimbusJoseJwtVersion)) {
 				String message = String.format("Found transitive nimbus-jose-jwt:%s in oauth2-oidc-sdk:%s, but the project contains a different version of nimbus-jose-jwt [%s]. Please align the versions.", transitiveNimbusJoseJwtVersion, oauth2OidcSdkVersion, expectedNimbusJoseJwtVersion);
