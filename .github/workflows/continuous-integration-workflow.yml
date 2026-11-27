@@ -42,16 +42,43 @@ jobs:
     name: Build
     needs: setup
     if: needs.setup.outputs.snapshot == 'true'
-    uses: spring-io/spring-security-actions/.github/workflows/ci-build.yml@266e718d1d7c8ad623ac22f63e34ecc64cae561b # 0.0.38
-    with:
-      java-version: '17'
-      runner: ${{ vars.UBUNTU_RUNS_ON || 'ubuntu-latest' }}
-      release-channel: ${{ needs.setup.outputs.release-channel }}
-    secrets:
-      artifactory-username: ${{ secrets[needs.setup.outputs.dependencies-username] }}
-      artifactory-password: ${{ secrets[needs.setup.outputs.dependencies-password] }}
-      signing-key: ${{ secrets.GPG_PRIVATE_KEY }}
-      signing-password: ${{ secrets.GPG_PASSPHRASE }}
+    # Same steps as spring-io/spring-security-actions/.github/workflows/ci-build.yml, which can't take
+    # extra steps, plus the Maven Central mirror:
+    #
+    #   Gradle ──► MAVEN_MIRROR_URL ──► Maven Central
+    #   Gradle ──X Maven Central (blackholed, proves nothing bypasses the mirror)
+    runs-on: ${{ vars.UBUNTU_RUNS_ON || 'ubuntu-latest' }}
+    env:
+      # Step conditions can't read secrets, e.g. no mirror on forks without the secrets
+      HAS_MAVEN_MIRROR: ${{ secrets.MAVEN_MIRROR_URL != '' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Blackhole Maven Central
+        if: ${{ env.HAS_MAVEN_MIRROR == 'true' }}
+        uses: mhalbritter/maven-central-proxying/.github/actions/blackhole-maven-central@main
+      - name: Set up Maven Central mirror
+        if: ${{ env.HAS_MAVEN_MIRROR == 'true' }}
+        uses: mhalbritter/maven-central-proxying/.github/actions/maven-central-mirror@main
+        with:
+          url: ${{ secrets.MAVEN_MIRROR_URL }}
+          username: ${{ secrets.MAVEN_MIRROR_USERNAME }}
+          password: ${{ secrets.MAVEN_MIRROR_PASSWORD }}
+      - name: Build Project
+        uses: spring-io/spring-security-actions/build@266e718d1d7c8ad623ac22f63e34ecc64cae561b # 0.0.38
+        env:
+          ORG_GRADLE_PROJECT_releaseChannel: ${{ needs.setup.outputs.release-channel }}
+          ORG_GRADLE_PROJECT_artifactoryUsername: ${{ secrets[needs.setup.outputs.dependencies-username] }}
+          ORG_GRADLE_PROJECT_artifactoryPassword: ${{ secrets[needs.setup.outputs.dependencies-password] }}
+          ORG_GRADLE_PROJECT_signingKey: ${{ secrets.GPG_PRIVATE_KEY }}
+          ORG_GRADLE_PROJECT_signingPassword: ${{ secrets.GPG_PASSPHRASE }}
+        with:
+          java-version: '17'
+      - name: Upload Local Repository
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: local-repository
+          path: build/publications/repos
   deploy-artifacts:
     name: Deploy Artifacts
     needs: [ setup, build ]
