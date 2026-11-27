@@ -5,6 +5,7 @@ on:
     branches:
       - "main"
       - "*.x"
+      - "mh/**" # temporary, remove before PR
       - "embargoed/active/**"
       - "embargoed/frozen/**"
       - "embargoed/lts/**"
